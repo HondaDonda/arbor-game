@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Arbor — 2D Pixel Tree Growth Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #1c1613;
+      font-family: 'VT323', monospace;
+      color: #f5ebd6;
+    }
+
+    .pixel-font {
+      font-family: 'Press Start 2P', monospace;
+    }
+
+    /* Crisp retro pixel borders & panel shadows */
+    .pixel-panel {
+      background-color: #2b211b;
+      border: 4px solid #140e0b;
+      box-shadow: inset 0 0 0 3px #47362b;
+    }
+
+    .pixel-card {
+      background-color: #362921;
+      border: 3px solid #18110d;
+      box-shadow: inset 0 0 0 2px #523e32;
+    }
+
+    .pixel-btn {
+      background-color: #4d8b31;
+      border: 3px solid #182b10;
+      box-shadow: inset 0 3px 0 #74b84f, inset 0 -3px 0 #315e1d;
+      color: #ffffff;
+      transition: transform 0.06s ease;
+    }
+
+    .pixel-btn:hover:not(:disabled) {
+      background-color: #5ca13c;
+    }
+
+    .pixel-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: inset 0 2px 0 #315e1d;
+    }
+
+    .pixel-btn:disabled {
+      background-color: #3d3530;
+      border-color: #1e1916;
+      box-shadow: inset 0 2px 0 #524842;
+      color: #8c7f77;
+      cursor: not-allowed;
+    }
+
+    /* Block-sectioned progress bar styling */
+    .block-bar-grid {
+      display: grid;
+      grid-template-columns: repeat(20, 1fr);
+      gap: 2px;
+      background-color: #18110d;
+      padding: 3px;
+      border: 2px solid #120c09;
+    }
+
+    .block-segment {
+      height: 10px;
+      background-color: #261d17;
+    }
+
+    .block-segment.filled-height { background-color: #7cc444; box-shadow: inset 0 2px 0 #a3e667; }
+    .block-segment.filled-width  { background-color: #d98a3c; box-shadow: inset 0 2px 0 #f5b067; }
+    .block-segment.filled-branch { background-color: #3db870; box-shadow: inset 0 2px 0 #6be39b; }
+    .block-segment.filled-roots  { background-color: #a86b3e; box-shadow: inset 0 2px 0 #cf8e5d; }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Custom thin scrollbar for compact viewports */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1c1613;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #523e32;
+    }
+  </style>
+</head>
+<body class="flex flex-col md:flex-row w-screen h-screen overflow-hidden">
+
+  <!-- ===================================================================== -->
+  <!-- LEFT SIDEBAR (25% OF SCREEN ON DESKTOP)                               -->
+  <!-- ===================================================================== -->
+  <aside id="sidebar" class="w-full md:w-[25%] md:min-w-[290px] md:max-w-[380px] h-[44%] md:h-full pixel-panel flex flex-col justify-between p-3 overflow-y-auto z-10">
+    
+    <!-- TOP-LEFT RESOURCES & SCORE HEADER -->
+    <div>
+      <div class="flex items-center justify-between border-b-2 border-[#47362b] pb-2 mb-2.5">
+        <div class="flex items-center gap-2">
+          <!-- Pixel Tree Mini Emblem -->
+          <svg width="22" height="22" viewBox="0 0 16 16" shape-rendering="crispEdges">
+            <rect x="6" y="1" width="4" height="2" fill="#5ca13c"/>
+            <rect x="4" y="3" width="8" height="3" fill="#4d8b31"/>
+            <rect x="3" y="6" width="10" height="4" fill="#376b21"/>
+            <rect x="7" y="10" width="2" height="4" fill="#8c5230"/>
+            <rect x="5" y="14" width="6" height="2" fill="#4d8b31"/>
+          </svg>
+          <span class="pixel-font text-sm sm:text-base text-[#f5ebd6] tracking-wider">ARBOR</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="soundBtn" title="Toggle Retro Sound" class="px-2 py-1 text-xs bg-[#362921] border-2 border-[#18110d] hover:bg-[#47362b] text-[#f5ebd6]">
+            SFX: ON
+          </button>
+          <button id="resetBtn" title="Start New Tree" class="px-2 py-1 text-xs bg-[#362921] border-2 border-[#18110d] hover:bg-[#47362b] text-[#e07a5f]">
+            RESET
+          </button>
+        </div>
+      </div>
+
+      <!-- RESOURCE COUNTERS (TOP-LEFT PRIORITY) -->
+      <div class="grid grid-cols-2 gap-2 mb-2.5">
+        <!-- SUN COUNTER -->
+        <div class="pixel-card p-2 flex flex-col justify-between">
+          <div class="flex items-center gap-1.5">
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="7" y="1" width="2" height="2" fill="#ffd166"/>
+              <rect x="7" y="13" width="2" height="2" fill="#ffd166"/>
+              <rect x="1" y="7" width="2" height="2" fill="#ffd166"/>
+              <rect x="13" y="7" width="2" height="2" fill="#ffd166"/>
+              <rect x="5" y="4" width="6" height="8" fill="#ffb703"/>
+              <rect x="4" y="5" width="8" height="6" fill="#ffd166"/>
+              <rect x="6" y="6" width="4" height="4" fill="#fff3b0"/>
+            </svg>
+            <span class="text-lg font-bold text-[#ffd166] leading-none">Sun: <span id="sunCount" class="text-white">20</span></span>
+          </div>
+          <div id="sunRateText" class="text-sm text-[#e9c46a] mt-1">+2.0 / sec</div>
+        </div>
+
+        <!-- WATER COUNTER -->
+        <div class="pixel-card p-2 flex flex-col justify-between">
+          <div class="flex items-center gap-1.5">
+            <svg width="18" height="18" viewBox="0 0 16 16" shape-rendering="crispEdges">
+              <rect x="7" y="2" width="2" height="2" fill="#90e0ef"/>
+              <rect x="6" y="4" width="4" height="2" fill="#48cae4"/>
+              <rect x="5" y="6" width="6" height="3" fill="#00b4d8"/>
+              <rect x="4" y="9" width="8" height="3" fill="#0096c7"/>
+              <rect x="6" y="12" width="4" height="2" fill="#0077b6"/>
+              <rect x="6" y="8" width="2" height="2" fill="#caf0f8"/>
+            </svg>
+            <span class="text-lg font-bold text-[#48cae4] leading-none">Water: <span id="waterCount" class="text-white">20</span></span>
+          </div>
+          <div id="waterRateText" class="text-sm text-[#90e0ef] mt-1">+0.33 / sec</div>
+        </div>
+      </div>
+
+      <!-- SCORE & WEATHER STRIP -->
+      <div class="pixel-card px-2.5 py-1.5 mb-3 flex items-center justify-between text-base">
+        <div>
+          <span class="text-[#b8a696]">Score:</span>
+          <span id="scoreDisplay" class="text-[#a3e667] font-bold text-lg">0</span>
+        </div>
+        <div id="weatherBadge" class="px-2 py-0.5 text-sm bg-[#25445c] border border-[#48cae4] text-[#caf0f8]">
+          ☀ SUNNY
+        </div>
+      </div>
+
+      <!-- 4 UPGRADE MODULES -->
+      <div id="upgradesContainer" class="space-y-2.5">
+        <!-- Rendered dynamically via JS for clean state sync -->
+      </div>
+    </div>
+
+    <!-- FOOTER TIP -->
+    <div class="mt-2 pt-2 border-t-2 border-[#47362b] text-xs text-[#a89888] leading-tight">
+      Tip: <span class="text-[#a3e667]">Height</span> unlocks more <span class="text-[#6be39b]">Branches</span> (+Sun). <span class="text-[#f5b067]">Width</span> unlocks more <span class="text-[#cf8e5d]">Roots</span> (+Water).
+    </div>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT GAMEWINDOW (75% OF SCREEN ON DESKTOP)                           -->
+  <!-- ===================================================================== -->
+  <main id="gameWindow" class="w-full md:w-[75%] h-[56%] md:h-full relative overflow-hidden bg-[#6ec6ff]">
+    <canvas id="arborCanvas"></canvas>
+
+    <!-- FLOATING HUD OVERLAY IN GAMEWINDOW -->
+    <div class="absolute top-3 right-3 pointer-events-none flex flex-col items-end gap-1.5">
+      <div class="bg-[#18110d]/80 border-2 border-[#47362b] px-3 py-1 text-base text-[#f5ebd6]">
+        Tree Size: <span id="treeStageLabel" class="text-[#a3e667] font-bold">Sapling</span>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /**
+     * =========================================================================
+     * ARBOR — 2D PIXEL-ART REAL-TIME TREE GROWTH ENGINE
+     * =========================================================================
+     * Design & Rules Implemented:
+     * - Layout: 25% Left Sidebar (Resources + 4 block-sectioned upgrades),
+     *           75% Right Gamewindow (Upper 70% sky + clouds, Lower 30% dirt + grass).
+     * - Upgrades (Max 100 each):
+     *   1. Height: Linear trunk height growth up to upper 70% of Gamewindow.
+     *              Each Height level unlocks +1 Branch upgrade slot.
+     *   2. Width:  Linear trunk thickness growth.
+     *              Each Width level unlocks +1 Root upgrade slot.
+     *   3. Branches: Adds 1 branch per side (left & right) per upgrade, up to
+     *                max branch length = (gameWindowWidth - maxTreeWidth) / 2.
+     *                Leaves grow automatically on branches.
+     *                Each individual branch generates 1 Sun token / second.
+     *   4. Roots:  Adds spreading roots in the bottom 30% dirt layer.
+     *              Each root generates 1 Water token every 3s (clear) or 1s (rain).
+     * - Cost Scaling: Exponential per upgrade level.
+     * - Visual & Stat Scaling: Linear per upgrade level (1..100).
+     */
+
+    // --- 1. RETRO WEB AUDIO SYNTHESIZER ---
+    class RetroAudio {
+      constructor() {
+        this.enabled = true;
+        this.ctx = null;
+      }
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      beep(freq, duration = 0.09, type = 'square', vol = 0.06, delay = 0) {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      playUpgrade() {
+        this.beep(330, 0.07, 'square', 0.06, 0);
+        this.beep(440, 0.07, 'square', 0.06, 0.06);
+        this.beep(660, 0.12, 'square', 0.06, 0.12);
+      }
+
+      playBlocked() {
+        this.beep(150, 0.12, 'sawtooth', 0.06, 0);
+      }
+
+      playRainStart() {
+        this.beep(520, 0.08, 'triangle', 0.05, 0);
+        this.beep(390, 0.14, 'triangle', 0.05, 0.08);
+      }
+    }
+
+    const sfx = new RetroAudio();
+
+    // --- 2. GAME STATE & CONFIGURATION ---
+    const MAX_LEVEL = 100;
+
+    const UPGRADE_CONFIG = [
+      {
+        id: 'height',
+        name: 'Height',
+        resource: 'water', // Spent resource
+        baseCost: 8,
+        costGrowth: 1,
+        barClass: 'filled-height',
+        desc: '+Height & unlocks +1 Branch cap',
+        icon: `<svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <rect x="7" y="2" width="2" height="12" fill="#a3e667"/>
+                <rect x="5" y="4" width="6" height="2" fill="#7cc444"/>
+                <rect x="6" y="3" width="4" height="1" fill="#a3e667"/>
+               </svg>`
+      },
+      {
+        id: 'width',
+        name: 'Width',
+        resource: 'sun',
+        baseCost: 8,
+        costGrowth: 1,
+        barClass: 'filled-width',
+        desc: '+Trunk thickness & +1 Root cap',
+        icon: `<svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <rect x="4" y="3" width="8" height="10" fill="#a86438"/>
+                <rect x="6" y="3" width="4" height="10" fill="#d98a3c"/>
+                <rect x="2" y="7" width="2" height="2" fill="#f5ebd6"/>
+                <rect x="12" y="7" width="2" height="2" fill="#f5ebd6"/>
+               </svg>`
+      },
+      {
+        id: 'branches',
+        name: 'Branches',
+        resource: 'water',
+        baseCost: 10,
+        costGrowth: 1,
+        barClass: 'filled-branch',
+        desc: '+1 Branch/side (+2 Sun/sec)',
+        icon: `<svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <rect x="7" y="4" width="2" height="10" fill="#8c5230"/>
+                <rect x="3" y="6" width="4" height="2" fill="#8c5230"/>
+                <rect x="9" y="5" width="4" height="2" fill="#8c5230"/>
+                <rect x="2" y="4" width="4" height="3" fill="#4d8b31"/>
+                <rect x="10" y="3" width="4" height="3" fill="#6be39b"/>
+               </svg>`
+      },
+      {
+        id: 'roots',
+        name: 'Roots',
+        resource: 'sun',
+        baseCost: 10,
+        costGrowth: 1,
+        barClass: 'filled-roots',
+        desc: '+1 Root (+Water gen)',
+        icon: `<svg width="20" height="20" viewBox="0 0 16 16" shape-rendering="crispEdges">
+                <rect x="6" y="2" width="4" height="4" fill="#8c5230"/>
+                <rect x="4" y="6" width="3" height="4" fill="#a86b3e"/>
+                <rect x="9" y="6" width="3" height="4" fill="#a86b3e"/>
+                <rect x="2" y="10" width="3" height="4" fill="#cf8e5d"/>
+                <rect x="11" y="10" width="3" height="4" fill="#cf8e5d"/>
+               </svg>`
+      }
+    ];
+
+    let state = {
+      sun: 20,
+      water: 20,
+      score: 0,
+      levels: {
+        height: 1,
+        width: 1,
+        branches: 1, // Level 1 = 1 branch per side (2 total branches = 2 Sun/sec)
+        roots: 1     // Level 1 = 1 root (1 Water every 3s clear, 1s rain)
+      },
+      sunAccumulator: 0,
+      waterAccumulator: 0,
+      weather: {
+        isRaining: false,
+        timer: 14, // Seconds until next weather roll
+        rainIntensity: 0
+      },
+      clouds: [],
+      raindrops: [],
+      floatingPopups: [],
+      soilPebbles: [],
+      grassDetails: [],
+      time: 0
+    };
+
+    // --- 3. COST & CAPACITY CALCULATIONS ---
+    function getUpgradeCost(id) {
+      const cfg = UPGRADE_CONFIG.find(u => u.id === id);
+      const lvl = state.levels[id];
+      if (lvl >= MAX_LEVEL) return Infinity;
+      // Exponential cost formula
+      return Math.floor(cfg.baseCost * Math.pow(cfg.costGrowth, lvl - 1));
+    }
+
+    function getUpgradeBlockReason(id) {
+      const lvl = state.levels[id];
+      if (lvl >= MAX_LEVEL) return 'MAX LEVEL (100)';
+
+      // Height allows for more branches
+      if (id === 'branches' && state.levels.branches >= state.levels.height) {
+        return 'Needs more Height';
+      }
+
+      // Width allows for more roots
+      if (id === 'roots' && state.levels.roots >= state.levels.width) {
+        return 'Needs more Width';
+      }
+
+      return null;
+    }
+
+    // Sun generation: 1 branch = 1 sun token per second.
+    // Upgrading branches adds 1 branch per side (2 branches per level).
+    function getTotalBranches() {
+      return state.levels.branches * 2;
+    }
+
+    function getSunPerSecond() {
+      return getTotalBranches() * 1;
+    }
+
+    // Water generation: 1 water token every 3s per root (clear), every 1s per root (raining).
+    function getTotalRoots() {
+      return state.levels.roots;
+    }
+
+    function getWaterPerSecond() {
+      const interval = state.weather.isRaining ? 1.0 : 3.0;
+      return getTotalRoots() / interval;
+    }
+
+    // --- 4. SIDEBAR UI CONSTRUCTION & UPDATES ---
+    const upgradesContainer = document.getElementById('upgradesContainer');
+
+    function buildSidebarUpgrades() {
+      upgradesContainer.innerHTML = '';
+
+      UPGRADE_CONFIG.forEach(cfg => {
+        const card = document.createElement('div');
+        card.className = 'pixel-card p-2.5';
+        card.id = `card-${cfg.id}`;
+
+        // Create 20 block segments representing 0..100 (each block = 5 levels)
+        let blocksHTML = '';
+        for (let b = 0; b < 20; b++) {
+          blocksHTML += `<div id="seg-${cfg.id}-${b}" class="block-segment"></div>`;
+        }
+
+        const resColor = cfg.resource === 'sun' ? 'text-[#ffd166]' : 'text-[#48cae4]';
+        const resLabel = cfg.resource === 'sun' ? 'Sun' : 'Water';
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <!-- Left: Upgrade Symbol + Name & Level -->
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-8 h-8 bg-[#211813] border-2 border-[#120c09] flex items-center justify-center shrink-0">
+                ${cfg.icon}
+              </div>
+              <div class="truncate">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-lg font-bold text-[#f5ebd6] leading-none">${cfg.name}</span>
+                  <span id="lvl-${cfg.id}" class="text-sm text-[#b8a696]">1/100</span>
+                </div>
+                <div id="sub-${cfg.id}" class="text-xs text-[#a89888] truncate">${cfg.desc}</div>
+              </div>
+            </div>
+
+            <!-- Right: Cost Above + Button -->
+            <div class="flex flex-col items-center shrink-0">
+              <div id="cost-${cfg.id}" class="text-xs font-bold ${resColor} mb-0.5 leading-none">
+                8 ${resLabel}
+              </div>
+              <button id="btn-${cfg.id}" class="pixel-btn w-11 h-8 pixel-font text-sm flex items-center justify-center">
+                +
+              </button>
+            </div>
+          </div>
+
+          <!-- Block-Sectioned Progress Bar -->
+          <div class="block-bar-grid">
+            ${blocksHTML}
+          </div>
+
+          <!-- Prerequisite / Status Line -->
+          <div id="warn-${cfg.id}" class="text-xs text-[#ff8fa3] mt-1 hidden"></div>
+        `;
+
+        upgradesContainer.appendChild(card);
+
+        document.getElementById(`btn-${cfg.id}`).addEventListener('click', () => {
+          purchaseUpgrade(cfg.id);
+        });
+      });
+    }
+
+    function purchaseUpgrade(id) {
+      const blockReason = getUpgradeBlockReason(id);
+      if (blockReason) {
+        sfx.playBlocked();
+        return;
+      }
+
+      const cfg = UPGRADE_CONFIG.find(u => u.id === id);
+      const cost = getUpgradeCost(id);
+
+      if (cfg.resource === 'sun') {
+        if (state.sun < cost) {
+          sfx.playBlocked();
+          return;
+        }
+        state.sun -= cost;
+      } else {
+        if (state.water < cost) {
+          sfx.playBlocked();
+          return;
+        }
+        state.water -= cost;
+      }
+
+      state.levels[id]++;
+      state.score += state.levels[id] * 25;
+      sfx.playUpgrade();
+
+      // Spawn celebratory pixel popup near tree crown
+      spawnFloatingPopup(
+        canvasLogicalW * 0.5,
+        canvasLogicalH * 0.55,
+        `${cfg.name.toUpperCase()} LV.${state.levels[id]}!`,
+        '#a3e667'
+      );
+
+      updateSidebarUI();
+    }
+
+    function updateSidebarUI() {
+      document.getElementById('sunCount').textContent = Math.floor(state.sun);
+      document.getElementById('waterCount').textContent = Math.floor(state.water);
+      document.getElementById('sunRateText').textContent = `+${getSunPerSecond().toFixed(1)} / sec`;
+      document.getElementById('waterRateText').textContent = `+${getWaterPerSecond().toFixed(2)} / sec`;
+      document.getElementById('scoreDisplay').textContent = Math.floor(state.score).toLocaleString();
+
+      // Weather badge
+      const weatherBadge = document.getElementById('weatherBadge');
+      if (state.weather.isRaining) {
+        weatherBadge.textContent = '🌧 RAINING (3x H2O)';
+        weatherBadge.className = 'px-2 py-0.5 text-xs bg-[#1d3557] border border-[#48cae4] text-[#90e0ef] font-bold';
+      } else {
+        weatherBadge.textContent = '☀ CLEAR SKY';
+        weatherBadge.className = 'px-2 py-0.5 text-xs bg-[#3d3118] border border-[#ffd166] text-[#ffd166] font-bold';
+      }
+
+      // Tree Stage Label
+      const avgLevel = (state.levels.height + state.levels.width + state.levels.branches + state.levels.roots) / 4;
+      let stage = 'Sapling';
+      if (avgLevel >= 75) stage = 'Ancient Elder';
+      else if (avgLevel >= 45) stage = 'Large Oak';
+      else if (avgLevel >= 20) stage = 'Medium Tree';
+      else if (avgLevel >= 6) stage = 'Small Tree';
+      document.getElementById('treeStageLabel').textContent = stage;
+
+      // Update each upgrade row
+      UPGRADE_CONFIG.forEach(cfg => {
+        const lvl = state.levels[cfg.id];
+        const cost = getUpgradeCost(cfg.id);
+        const blockReason = getUpgradeBlockReason(cfg.id);
+        const availableRes = cfg.resource === 'sun' ? state.sun : state.water;
+        const canAfford = availableRes >= cost;
+
+        document.getElementById(`lvl-${cfg.id}`).textContent = `${lvl}/${MAX_LEVEL}`;
+
+        const costEl = document.getElementById(`cost-${cfg.id}`);
+        if (lvl >= MAX_LEVEL) {
+          costEl.textContent = 'MAX';
+        } else {
+          const resLabel = cfg.resource === 'sun' ? 'Sun' : 'Water';
+          costEl.textContent = `${cost} ${resLabel}`;
+        }
+
+        const btn = document.getElementById(`btn-${cfg.id}`);
+        btn.disabled = Boolean(blockReason) || !canAfford;
+
+        const warnEl = document.getElementById(`warn-${cfg.id}`);
+        if (blockReason && lvl < MAX_LEVEL) {
+          warnEl.textContent = `🔒 ${blockReason}`;
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.classList.add('hidden');
+        }
+
+        // Fill 20 block segments proportionally (5 levels per segment)
+        const filledSegments = Math.floor((lvl / MAX_LEVEL) * 20);
+        for (let b = 0; b < 20; b++) {
+          const seg = document.getElementById(`seg-${cfg.id}-${b}`);
+          if (b < filledSegments) {
+            seg.className = `block-segment ${cfg.barClass}`;
+          } else {
+            seg.className = 'block-segment';
+          }
+        }
+      });
+    }
+
+    // --- 5. PIXEL-ART CANVAS ENGINE (75% RIGHT GAMEWINDOW) ---
+    const gameWindow = document.getElementById('gameWindow');
+    const canvas = document.getElementById('arborCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Low-res virtual pixel buffer dimensions scaled cleanly to window for authentic pixel art
+    const PIXEL_SCALE = 3; // Each logical game pixel = 3x3 screen pixels
+    let canvasLogicalW = 320;
+    let canvasLogicalH = 240;
+
+    function resizeGameCanvas() {
+      const rect = gameWindow.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      canvasLogicalW = Math.max(240, Math.floor(rect.width / PIXEL_SCALE));
+      canvasLogicalH = Math.max(180, Math.floor(rect.height / PIXEL_SCALE));
+      ctx.imageSmoothingEnabled = false;
+
+      generateEnvironmentDetails();
+    }
+
+    function generateEnvironmentDetails() {
+      // Static soil pebbles & rocks in the bottom 30% dirt layer
+      state.soilPebbles = [];
+      for (let i = 0; i < 65; i++) {
+        state.soilPebbles.push({
+          rx: Math.random(),
+          ry: 0.12 + Math.random() * 0.85,
+          w: Math.random() > 0.6 ? 3 : 2,
+          h: 2,
+          color: Math.random() > 0.5 ? '#5c3c24' : '#8a6240'
+        });
+      }
+
+      // Grass blades and tiny wildflowers on the grass line
+      state.grassDetails = [];
+      for (let i = 0; i < 70; i++) {
+        const flowerColors = [null, null, null, '#ffd166', '#ffffff', '#ff8fa3', '#90e0ef'];
+        state.grassDetails.push({
+          rx: Math.random(),
+          height: 2 + Math.floor(Math.random() * 4),
+          flower: flowerColors[Math.floor(Math.random() * flowerColors.length)]
+        });
+      }
+
+      // Drifting clouds in upper 70% sky
+      if (state.clouds.length === 0) {
+        for (let i = 0; i < 6; i++) {
+          state.clouds.push({
+            x: Math.random() * canvasLogicalW,
+            y: 12 + Math.random() * (canvasLogicalH * 0.35),
+            speed: 3 + Math.random() * 5,
+            scale: 1 + Math.floor(Math.random() * 2)
+          });
+        }
+      }
+    }
+
+    window.addEventListener('resize', resizeGameCanvas);
+
+    // Helper to draw crisp pixel rectangles in logical pixel space
+    function pxRect(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(
+        Math.round(x) * PIXEL_SCALE,
+        Math.round(y) * PIXEL_SCALE,
+        Math.round(w) * PIXEL_SCALE,
+        Math.round(h) * PIXEL_SCALE
+      );
+    }
+
+    function spawnFloatingPopup(lx, ly, text, color) {
+      state.floatingPopups.push({
+        x: lx,
+        y: ly,
+        text,
+        color,
+        life: 1.4
+      });
+    }
+
+    // --- 6. PROCEDURAL PIXEL-ART TREE & WORLD RENDERER ---
+    function renderScene() {
+      const W = canvasLogicalW;
+      const H = canvasLogicalH;
+
+      // Upper 70% is sky; Lower 30% is dirt with grass on top
+      const groundY = Math.floor(H * 0.70);
+      const dirtHeight = H - groundY;
+
+      // 1. SKY BACKGROUND (shifts slightly cooler/moodier when raining)
+      const skyTop = state.weather.isRaining ? '#4a6b82' : '#58b4f5';
+      const skyMid = state.weather.isRaining ? '#6c8da3' : '#87cefa';
+      const skyLow = state.weather.isRaining ? '#8da9ba' : '#bce6ff';
+
+      pxRect(0, 0, W, groundY * 0.45, skyTop);
+      pxRect(0, groundY * 0.45, W, groundY * 0.35, skyMid);
+      pxRect(0, groundY * 0.80, W, groundY * 0.22, skyLow);
+
+      // Sun disc in top-right when not raining
+      if (!state.weather.isRaining) {
+        const sunX = W - 36;
+        const sunY = 22;
+        pxRect(sunX - 8, sunY - 8, 16, 16, 'rgba(255, 230, 128, 0.35)');
+        pxRect(sunX - 5, sunY - 5, 10, 10, '#ffd166');
+        pxRect(sunX - 3, sunY - 3, 6, 6, '#fff3b0');
+      }
+
+      // 2. DISTANT PIXEL HILLS ON HORIZON
+      for (let x = 0; x < W; x += 4) {
+        const hillH = Math.floor(8 + Math.sin(x * 0.03) * 5 + Math.cos(x * 0.07) * 3);
+        pxRect(x, groundY - hillH, 4, hillH, state.weather.isRaining ? '#4d7c5b' : '#6ab04c');
+      }
+
+      // 3. DRIFTING PIXEL CLOUDS
+      state.clouds.forEach(c => {
+        const cx = Math.floor(c.x);
+        const cy = Math.floor(c.y);
+        const s = c.scale;
+        const mainCol = state.weather.isRaining ? '#9db2bf' : '#ffffff';
+        const shadeCol = state.weather.isRaining ? '#738996' : '#d8eefc';
+
+        pxRect(cx - 10 * s, cy, 20 * s, 5 * s, mainCol);
+        pxRect(cx - 6 * s, cy - 4 * s, 12 * s, 4 * s, mainCol);
+        pxRect(cx - 2 * s, cy - 6 * s, 6 * s, 2 * s, mainCol);
+        pxRect(cx - 10 * s, cy + 4 * s, 20 * s, 2 * s, shadeCol);
+      });
+
+      // 4. LOWER 30% DIRT CROSS-SECTION & GRASS LAYER
+      // Topsoil dark brown band
+      pxRect(0, groundY, W, 6, '#3d2516');
+      pxRect(0, groundY + 6, W, Math.floor(dirtHeight * 0.28), '#593720');
+      // Subsoil rich earth
+      pxRect(0, groundY + 6 + Math.floor(dirtHeight * 0.28), W, dirtHeight, '#754c29');
+
+      // Soil pebbles & texture
+      state.soilPebbles.forEach(p => {
+        pxRect(p.rx * W, groundY + p.ry * dirtHeight, p.w, p.h, p.color);
+      });
+
+      // Lush grass top strip
+      pxRect(0, groundY - 3, W, 4, '#4d8b31');
+      pxRect(0, groundY - 4, W, 2, '#7cc444');
+
+      // Grass blades & tiny wildflowers
+      state.grassDetails.forEach(g => {
+        const gx = Math.floor(g.rx * W);
+        pxRect(gx, groundY - 3 - g.height, 1, g.height, '#5ca13c');
+        if (g.flower) {
+          pxRect(gx, groundY - 4 - g.height, 2, 2, g.flower);
+        }
+      });
+
+      // 5. LINEAR TREE GEOMETRY CALCULATIONS (1..100 LEVELS)
+      const centerX = Math.floor(W * 0.5);
+
+      // Max Height of tree = upper 70% of Gamewindow (groundY)
+      const maxTreeHeight = Math.floor(groundY * 0.90);
+      const minTreeHeight = 14;
+      // Linear growth per Height upgrade (1 to 100)
+      const heightRatio = (state.levels.height - 1) / (MAX_LEVEL - 1);
+      const trunkHeight = Math.floor(minTreeHeight + heightRatio * (maxTreeHeight - minTreeHeight));
+
+      // Max Width of tree trunk scaled linearly
+      const maxTrunkWidth = Math.max(16, Math.floor(W * 0.14));
+      const minTrunkWidth = 2;
+      const widthRatio = (state.levels.width - 1) / (MAX_LEVEL - 1);
+      const trunkWidth = Math.max(2, Math.round(minTrunkWidth + widthRatio * (maxTrunkWidth - minTrunkWidth)));
+
+      // Subtle gentle sway in breeze
+      const sway = Math.sin(state.time * 1.8) * (0.4 + heightRatio * 1.2);
+
+      // 6. DRAW ROOTS IN LOWER 30% DIRT LAYER (Linear per Roots upgrade)
+      const numRoots = state.levels.roots;
+      const maxRootDepth = Math.floor(dirtHeight * 0.86);
+      const maxRootSpread = Math.floor(W * 0.42);
+
+      for (let r = 0; r < numRoots; r++) {
+        // Alternate left and right roots deterministically
+        const side = r % 2 === 0 ? -1 : 1;
+        const tier = Math.floor(r / 2);
+        const rootProgress = (r + 1) / MAX_LEVEL;
+
+        const startX = centerX + side * Math.min(trunkWidth * 0.4, (tier % 4));
+        const startY = groundY + 1;
+
+        const reachX = side * Math.floor(4 + (tier * 1.7) % maxRootSpread + rootProgress * (maxRootSpread * 0.55));
+        const reachY = Math.floor(6 + ((r * 7) % (maxRootDepth - 8)) + rootProgress * (maxRootDepth * 0.45));
+
+        const steps = 8;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const rx = startX + reachX * t + Math.sin(t * Math.PI * 2 + r) * 1.5;
+          const ry = startY + reachY * Math.pow(t, 0.85);
+          const thickness = Math.max(1, Math.round((1 - t * 0.75) * (1 + trunkWidth * 0.15)));
+          const rootCol = s < 3 ? '#5c361e' : (s < 6 ? '#472814' : '#331c0d');
+          pxRect(rx - thickness / 2, ry, thickness, thickness, rootCol);
+        }
+      }
+
+      // 7. DRAW TRUNK (Linear height & width with pixel bark shading)
+      const trunkTopY = groundY - trunkHeight;
+      const halfW = Math.floor(trunkWidth / 2);
+
+      // Root flare at base of trunk
+      if (trunkWidth >= 4) {
+        pxRect(centerX - halfW - 2, groundY - 3, trunkWidth + 4, 3, '#6e4023');
+        pxRect(centerX - halfW - 1, groundY - 6, trunkWidth + 2, 3, '#7d4928');
+      }
+
+      // Vertical trunk segments with subtle sway & bark highlights
+      const trunkSlices = Math.max(4, Math.floor(trunkHeight / 2));
+      for (let i = 0; i < trunkSlices; i++) {
+        const frac = i / trunkSlices;
+        const sliceY = groundY - (i + 1) * (trunkHeight / trunkSlices);
+        const sliceH = Math.ceil(trunkHeight / trunkSlices) + 1;
+        const offsetX = Math.round(sway * frac);
+
+        // Slight natural taper near the very top
+        const taper = frac > 0.85 && trunkWidth > 4 ? 1 : 0;
+        const curW = Math.max(2, trunkWidth - taper * 2);
+        const curLeft = centerX - Math.floor(curW / 2) + offsetX;
+
+        // Dark bark outline/shadow + warm midtone + sunlit highlight
+        pxRect(curLeft, sliceY, curW, sliceH, '#59331b');
+        if (curW >= 3) {
+          pxRect(curLeft + 1, sliceY, curW - 2, sliceH, '#854d2b');
+        }
+        if (curW >= 5) {
+          pxRect(curLeft + 1, sliceY, Math.max(1, Math.floor(curW * 0.3)), sliceH, '#a36239');
+        }
+      }
+
+      // 8. DRAW SYMMETRIC BRANCHES & AUTOMATIC LEAVES
+      // Max Branch length = (Width of gameWindow - Max width of tree) / 2
+      const maxBranchLength = Math.max(16, Math.floor((W - maxTrunkWidth) / 2) - 8);
+      const branchUpgradeCount = state.levels.branches; // Each level adds 1 branch per side
+
+      // Render branches from bottom of canopy to top of trunk
+      for (let b = 0; b < branchUpgradeCount; b++) {
+        // Position along upper 75% of trunk
+        const verticalRatio = 0.25 + (0.72 * ((b + 0.5) / Math.max(branchUpgradeCount, 1)));
+        const attachY = Math.floor(groundY - trunkHeight * verticalRatio);
+        const attachSway = Math.round(sway * verticalRatio);
+
+        // Branches higher up are slightly shorter to form a natural tree silhouette
+        const crownTaper = 1 - Math.pow(Math.max(0, verticalRatio - 0.55), 1.4) * 0.75;
+        // Linear growth in branch reach as branch upgrades increase
+        const branchGrowthRatio = Math.min(1, 0.14 + (branchUpgradeCount / MAX_LEVEL) * 0.86);
+        const branchLen = Math.max(4, Math.floor(maxBranchLength * branchGrowthRatio * crownTaper));
+        const branchThick = Math.max(1, Math.min(4, Math.floor(1 + (trunkWidth / maxTrunkWidth) * 3)));
+
+        [-1, 1].forEach(side => {
+          const startX = centerX + attachSway + side * Math.floor(trunkWidth * 0.35);
+          const endX = startX + side * branchLen;
+          const endY = attachY - Math.max(2, Math.floor(branchLen * 0.28));
+
+          // Draw angled pixel branch limb
+          const bSteps = Math.max(4, Math.floor(branchLen / 2));
+          for (let s = 0; s <= bSteps; s++) {
+            const t = s / bSteps;
+            const bx = startX + (endX - startX) * t;
+            const by = attachY + (endY - attachY) * t;
+            const curThick = Math.max(1, Math.round(branchThick * (1 - t * 0.5)));
+            pxRect(bx, by, curThick, curThick, '#6e4023');
+          }
+
+          // Automatic lush pixel-art leaf clusters along and at the tip of every branch
+          const clusterRadius = Math.max(4, Math.floor(4 + (branchLen / maxBranchLength) * 8));
+          const midX = Math.floor((startX + endX) * 0.55);
+          const midY = Math.floor((attachY + endY) * 0.55);
+
+          drawLeafCluster(midX, midY, Math.max(3, clusterRadius - 2));
+          drawLeafCluster(endX, endY, clusterRadius);
+        });
+      }
+
+      // Top crown foliage cap so the tree top always looks full and organic
+      const topCrownX = centerX + Math.round(sway);
+      const topCrownY = trunkTopY - 2;
+      const crownRadius = Math.max(6, Math.floor(6 + (state.levels.branches / MAX_LEVEL) * 14));
+      drawLeafCluster(topCrownX, topCrownY, crownRadius);
+
+      // 9. FALLING RAIN PARTICLES (WHEN RAINING)
+      if (state.weather.isRaining) {
+        state.raindrops.forEach(drop => {
+          pxRect(drop.x, drop.y, 1, 4, '#caf0f8');
+        });
+      }
+
+      // 10. FLOATING RESOURCE / UPGRADE POPUPS
+      ctx.font = `${6 * PIXEL_SCALE}px "Press Start 2P", monospace`;
+      ctx.textAlign = 'center';
+      state.floatingPopups.forEach(p => {
+        ctx.fillStyle = '#18110d';
+        ctx.fillText(p.text, p.x * PIXEL_SCALE + 2, p.y * PIXEL_SCALE + 2);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x * PIXEL_SCALE, p.y * PIXEL_SCALE);
+      });
+    }
+
+    // Draws a multi-toned Stardew-style pixel leaf cluster with dark outline, mid green & sunlit top
+    function drawLeafCluster(cx, cy, r) {
+      const w = r * 2;
+      const h = Math.max(4, Math.floor(r * 1.5));
+      const x = Math.floor(cx - r);
+      const y = Math.floor(cy - h * 0.55);
+
+      // Deep shadow / outline base
+      pxRect(x, y + 1, w, h - 1, '#1e4216');
+      pxRect(x + 1, y, w - 2, h + 1, '#1e4216');
+
+      // Mid canopy forest green
+      pxRect(x + 1, y + 1, w - 2, h - 2, '#3b7a26');
+
+      // Sunlit upper-left leaf highlights
+      pxRect(x + 2, y + 1, Math.max(2, w - 5), Math.max(2, Math.floor(h * 0.45)), '#5ca13c');
+      if (r >= 6) {
+        pxRect(x + 3, y + 2, Math.max(2, Math.floor(w * 0.4)), 2, '#8cd654');
+      }
+    }
+
+    // --- 7. REAL-TIME SIMULATION LOOP ---
+    let lastTime = performance.now();
+
+    function gameLoop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+      state.time += dt;
+
+      // A. Random Weather State Machine (Sun vs Rain)
+      state.weather.timer -= dt;
+      if (state.weather.timer <= 0) {
+        state.weather.isRaining = !state.weather.isRaining;
+        if (state.weather.isRaining) {
+          // Rain lasts 8 to 15 seconds
+          state.weather.timer = 8 + Math.random() * 7;
+          sfx.playRainStart();
+          spawnFloatingPopup(canvasLogicalW * 0.5, 28, 'RAIN SHOWER! (3x WATER)', '#90e0ef');
+        } else {
+          // Clear sky lasts 12 to 22 seconds
+          state.weather.timer = 12 + Math.random() * 10;
+        }
+        updateSidebarUI();
+      }
+
+      // Update rain particles
+      if (state.weather.isRaining) {
+        while (state.raindrops.length < 75) {
+          state.raindrops.push({
+            x: Math.random() * canvasLogicalW,
+            y: Math.random() * (canvasLogicalH * 0.7),
+            speed: 140 + Math.random() * 60
+          });
+        }
+        const groundY = canvasLogicalH * 0.70;
+        state.raindrops.forEach(drop => {
+          drop.y += drop.speed * dt;
+          drop.x -= 22 * dt;
+          if (drop.y > groundY) {
+            drop.y = -4;
+            drop.x = Math.random() * (canvasLogicalW + 20);
+          }
+        });
+      } else {
+        state.raindrops = [];
+      }
+
+      // Drift clouds across the sky
+      state.clouds.forEach(c => {
+        c.x += c.speed * dt;
+        if (c.x - 24 > canvasLogicalW) {
+          c.x = -24;
+          c.y = 10 + Math.random() * (canvasLogicalH * 0.35);
+        }
+      });
+
+      // B. Sun Generation: 1 branch = 1 Sun token per second
+      const sunRate = getSunPerSecond();
+      state.sunAccumulator += sunRate * dt;
+      if (state.sunAccumulator >= 1) {
+        const gained = Math.floor(state.sunAccumulator);
+        state.sun += gained;
+        state.sunAccumulator -= gained;
+        state.score += gained;
+        updateSidebarUI();
+      }
+
+      // C. Water Generation: 1 Water per root every 3s (clear) or every 1s (raining)
+      const waterRate = getWaterPerSecond();
+      state.waterAccumulator += waterRate * dt;
+      if (state.waterAccumulator >= 1) {
+        const gained = Math.floor(state.waterAccumulator);
+        state.water += gained;
+        state.waterAccumulator -= gained;
+        state.score += gained;
+        updateSidebarUI();
+      }
+
+      // D. Update Floating Popups
+      for (let i = state.floatingPopups.length - 1; i >= 0; i--) {
+        const p = state.floatingPopups[i];
+        p.y -= 16 * dt;
+        p.life -= dt;
+        if (p.life <= 0) state.floatingPopups.splice(i, 1);
+      }
+
+      // E. Render Frame
+      renderScene();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // --- 8. CONTROLS & INITIALIZATION ---
+    document.getElementById('soundBtn').addEventListener('click', () => {
+      sfx.enabled = !sfx.enabled;
+      document.getElementById('soundBtn').textContent = sfx.enabled ? 'SFX: ON' : 'SFX: OFF';
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      state.sun = 20;
+      state.water = 20;
+      state.score = 0;
+      state.levels = { height: 1, width: 1, branches: 1, roots: 1 };
+      state.sunAccumulator = 0;
+      state.waterAccumulator = 0;
+      state.weather.isRaining = false;
+      state.weather.timer = 14;
+      updateSidebarUI();
+    });
+
+    window.onload = () => {
+      buildSidebarUpgrades();
+      resizeGameCanvas();
+      updateSidebarUI();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
